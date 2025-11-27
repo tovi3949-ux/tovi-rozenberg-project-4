@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <title>טופס שליחת מועמד מעוצב ל-Outlook</title>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; background-color: #f0f2f5; }
+        .container { max-width: 800px; margin: auto; background-color: white; padding: 35px; border-radius: 10px; box-shadow: 0 6px 15px rgba(0,0,0,0.1); }
+        h2 { color: #005A9E; border-bottom: 2px solid #DDEEFC; padding-bottom: 15px; margin-bottom: 25px; }
+        label { display: block; margin-top: 18px; font-weight: bold; color: #333; font-size: 15px; }
+        input[type="text"], textarea, input[type="file"] { 
+            width: 100%; 
+            padding: 12px; 
+            margin-top: 6px; 
+            box-sizing: border-box; 
+            border: 1px solid #CCC; 
+            border-radius: 6px;
+            transition: border-color 0.3s, box-shadow 0.3s;
+        }
+        input[type="text"]:focus, textarea:focus, input[type="file"]:focus {
+            border-color: #0078D4;
+            box-shadow: 0 0 5px rgba(0, 120, 212, 0.4);
+            outline: none; 
+        }
+        textarea { resize: vertical; min-height: 250px; }
+        button { 
+            margin-top: 30px; 
+            padding: 14px 25px; 
+            background-color: #0078D4; 
+            color: white; 
+            border: none; 
+            border-radius: 6px; 
+            cursor: pointer; 
+            font-size: 17px; 
+            font-weight: bold;
+            transition: background-color 0.3s, transform 0.1s;
+        }
+        button:hover { background-color: #005bb5; }
+        button:active { transform: scale(0.98); }
+        #status-message { margin-top: 25px; padding: 15px; border: 1px solid; border-radius: 6px; display: none; text-align: right; font-weight: bold; }
+        .success { border-color: green; background-color: #e6ffe6; color: green; }
+        .error { border-color: red; background-color: #ffe6e6; color: red; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h2>שליחת פרטי מועמד לטיוטת Outlook</h2>
+        <form id="outlookForm">
+            <label for="recipients">כתובות נמענים (מופרדות בפסיק):</label>
+            <input type="text" id="recipients" required value="company1@example.com,company2@example.com">
+
+            <label for="subject">נושא המייל:</label>
+            <input type="text" id="subject" required value="קו''ח עבור משרה X">
+
+            <label for="attachmentFile">קובץ קורות חיים (בחר קובץ מהמחשב):</label>
+            <input type="file" id="attachmentFile" required>
+
+            <label for="bodyContent">גוף ההודעה (טקסט חופשי):</label>
+            <textarea id="bodyContent" rows="12" required>
+שלום רב,
+
+מצ"ב קורות החיים של המועמד/ת. אנו מאמינים כי כישוריו/ה מתאימים לדרישות התפקיד.
+
+נשמח לשמוע מכם בהקדם.
+            </textarea>
+
+            <button type="submit">פתח טיוטות ב-Outlook</button>
+        </form>
+
+        <div id="status-message"></div>
+    </div>
+
+    <script>
+        const AGENT_URL = 'http://127.0.0.1:5000/open_outlook_draft';
+        const form = document.getElementById('outlookForm');
+        const statusDiv = document.getElementById('status-message');
+
+        function wrapBodyWithHtml(plainText, subject) {
+            const formattedText = plainText.replace(/\n/g, '<br>');
+            return `
+                <div style="font-family: Arial, Helvetica, sans-serif; font-size: 14px; color: #333; line-height: 1.6; direction: rtl; text-align: right;">
+                    <h3 style="color: #0078D4; border-bottom: 2px solid #DDEEFC; padding-bottom: 10px;">${subject}</h3>
+                    <p>${formattedText}</p>
+                    <div style="margin-top: 35px; padding-top: 15px; border-top: 1px solid #0078D4;">
+                        <p style="font-size: 12px; color: #777; margin: 0;">בברכה ובהערכה,</p>
+                        <p style="font-size: 14px; font-weight: bold; color: #333; margin: 0;">צוות ההשמה</p>
+                        <p style="font-size: 12px; color: #0078D4; margin: 0;">חברת ABC גיוס והשמה</p>
+                    </div>
+                </div>
+            `;
+        }
+
+        form.addEventListener('submit', async function(event) {
+            event.preventDefault();
+            const recipientsInput = document.getElementById('recipients').value;
+            const subject = document.getElementById('subject').value;
+            const plainTextContent = document.getElementById('bodyContent').value;
+            const attachmentInput = document.getElementById('attachmentFile');
+
+            const recipientsArray = recipientsInput.split(',').map(r => r.trim()).filter(r => r.length > 0);
+            if (recipientsArray.length === 0) {
+                displayStatus('⚠️ יש להזין כתובת נמען אחת לפחות.', 'error');
+                return;
+            }
+
+            const finalBodyHtml = wrapBodyWithHtml(plainTextContent, subject);
+
+            const formData = new FormData();
+            formData.append('recipients', JSON.stringify(recipientsArray));
+            formData.append('subject', subject);
+            formData.append('body_html', finalBodyHtml);
+            if (attachmentInput.files.length > 0) {
+                formData.append('attachment', attachmentInput.files[0]);
+            }
+
+            try {
+                const response = await fetch(AGENT_URL, { method: 'POST', body: formData });
+                const data = await response.json();
+                if (data.status === 'success') {
+                    displayStatus(`✅ הצלחה: ${data.message}`, 'success');
+                } else {
+                    displayStatus(`❌ שגיאה ב-Agent: ${data.message}`, 'error');
+                }
+            } catch (error) {
+                console.log(error)
+                displayStatus(`⚠️ שגיאת תקשורת: ${error.message}`, 'error');
+            }
+        });
+
+        function displayStatus(message, type) {
+            statusDiv.textContent = message;
+            statusDiv.className = type;
+            statusDiv.style.display = 'block';
+        }
+    </script>
+</body>
+</html>
